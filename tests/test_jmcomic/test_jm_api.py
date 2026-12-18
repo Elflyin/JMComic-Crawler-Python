@@ -1,3 +1,6 @@
+import traceback
+from typing import Iterable
+
 from test_jmcomic import *
 
 
@@ -47,7 +50,6 @@ class Test_Api(JmTestConfigurable):
         func_list = {
             self.client.get_html_domain,
             self.client.get_html_domain_all,
-            self.client.get_html_domain_all_via_github,
             # JmModuleConfig.get_jmcomic_url,
             # JmModuleConfig.get_jmcomic_domain_all,
         }
@@ -59,7 +61,7 @@ class Test_Api(JmTestConfigurable):
                 print(func())
             except BaseException as e:
                 exception_list.append(e)
-                traceback_print_exec()
+                traceback.print_exc()
 
         multi_thread_launcher(
             iter_objs=func_list,
@@ -69,10 +71,38 @@ class Test_Api(JmTestConfigurable):
         if len(exception_list) == 0:
             return
 
-        if self.client.is_given_type(JmApiClient):
+        if self.client.is_api():
             return
 
         for e in exception_list:
             print(e)
 
         raise AssertionError(exception_list)
+
+    def test_partial_exception(self):
+        class TestDownloader(JmDownloader):
+            def do_filter(self, detail: DetailEntity):
+                if detail.is_photo():
+                    return detail[0:2]
+                if detail.is_album():
+                    return detail[0:2]
+                return super().do_filter(detail)
+
+            @catch_exception
+            def download_by_image_detail(self, image: JmImageDetail):
+                raise Exception('test_partial_exception')
+
+            @catch_exception
+            def download_by_photo_detail(self, photo: JmPhotoDetail):
+                if photo.index != 2:
+                    raise Exception('test_partial_exception')
+                return super().download_by_photo_detail(photo)
+
+        self.assertRaises(
+            PartialDownloadFailedException,
+            lambda: download_album(182150, downloader=TestDownloader, check_exception=True)
+        )
+        self.assertRaises(
+            PartialDownloadFailedException,
+            lambda: download_photo(182151, downloader=TestDownloader, check_exception=True)
+        )
